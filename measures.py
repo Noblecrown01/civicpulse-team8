@@ -3,7 +3,7 @@
 Every other file (dashboard, report, statement) imports from here.
 Each measure is defined once, as agreed with the client (BRD R10).
 """
-
+from datetime import datetime, time, timedelta
 import polars as pl
 
 
@@ -50,8 +50,26 @@ def p90_time_to_close(dockets):
 
 
 def open_backlog(dockets, as_of_date):
-    """Dockets still open at the end of a day, and how old they are (R14)."""
-    ...
+    """Dockets still open at the end of a day, and how old they are (R14).
+
+    A docket is open at the end of a day if it was logged before that day ended
+    and has no closed time, or was closed after that day ended. Its age is the
+    hours from logging to the end of that day (midnight).
+    """
+    end_of_day = datetime.combine(as_of_date, time.min) + timedelta(days=1)
+    still_open = (pl.col("logged_at") < end_of_day) & (
+        pl.col("closed_at").is_null() | (pl.col("closed_at") >= end_of_day)
+    )
+    return (
+        dockets.filter(still_open)
+        .with_columns(
+            ((pl.lit(end_of_day) - pl.col("logged_at")).dt.total_seconds() / 3600).alias(
+                "age_hours"
+            )
+        )
+        .select("docket_no", "age_hours")
+        .sort("docket_no")
+    )
 
 
 def share_within_standard(dockets, targets):
