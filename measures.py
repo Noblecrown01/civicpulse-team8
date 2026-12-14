@@ -12,7 +12,8 @@ def volume(dockets):
 
 def median_time_to_close(dockets):
     """Middle time to restore supply, in hours: half were restored faster, half slower (R12)."""
-    ...
+    hours = (dockets["closed_at"] - dockets["logged_at"]).dt.total_seconds() / 3600
+    return hours.median()
 
 
 def p90_time_to_close(dockets):
