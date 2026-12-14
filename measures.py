@@ -17,7 +17,16 @@ def _hours_to_close(dockets):
 
 def volume(dockets):
     """How many dockets were logged, closed and open, by day, nature and subdivision (R11)."""
-    ...
+    return (
+        dockets.with_columns(pl.col("logged_at").dt.date().alias("day"))
+        .group_by("day", "nature", "subdivision")
+        .agg(
+            logged=pl.len(),
+            closed=pl.col("closed_at").is_not_null().sum(),
+        )
+        .with_columns(open=pl.col("logged") - pl.col("closed"))
+        .sort("day", "nature", "subdivision")
+    )
 
 
 def median_time_to_close(dockets):

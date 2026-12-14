@@ -1,8 +1,13 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import polars as pl
 
-from measures import median_time_to_close, p90_time_to_close, share_within_standard
+from measures import (
+    median_time_to_close,
+    p90_time_to_close,
+    share_within_standard,
+    volume,
+)
 
 
 def make_dockets(hours):
@@ -54,3 +59,34 @@ def test_share_within_standard():
 
     assert shares["urban"] == 0.75  # 3 of 4 restored within 4 hours
     assert shares["rural"] == 0.5  # 2 of 4 restored within 24 hours
+
+
+def test_volume():
+    day1 = datetime(2026, 7, 22, 8, 0)
+    day2 = datetime(2026, 7, 23, 9, 0)
+    dockets = pl.DataFrame(
+        {
+            "docket_no": ["T1", "T2", "T3", "T4", "T5"],
+            "nature": ["NO SUPPLY", "NO SUPPLY", "NO SUPPLY", "NO SUPPLY", "VOLTAGE"],
+            "subdivision": ["HINGNA", "HINGNA", "HINGNA", "KATOL", "HINGNA"],
+            "logged_at": [day1, day1, day1, day1, day2],
+            "closed_at": [
+                day1 + timedelta(hours=2),
+                day1 + timedelta(hours=5),
+                None,
+                day1 + timedelta(hours=1),
+                None,
+            ],
+        }
+    )
+
+    result = volume(dockets)
+    rows = {
+        (r["day"], r["nature"], r["subdivision"]): (r["logged"], r["closed"], r["open"])
+        for r in result.iter_rows(named=True)
+    }
+
+    # (logged, closed, open) for each day, nature and subdivision
+    assert rows[(date(2026, 7, 22), "NO SUPPLY", "HINGNA")] == (3, 2, 1)
+    assert rows[(date(2026, 7, 22), "NO SUPPLY", "KATOL")] == (1, 1, 0)
+    assert rows[(date(2026, 7, 23), "VOLTAGE", "HINGNA")] == (1, 0, 1)
