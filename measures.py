@@ -4,6 +4,8 @@ Every other file (dashboard, report, statement) imports from here.
 Each measure is defined once, as agreed with the client (BRD R10).
 """
 
+import polars as pl
+
 
 def _hours_to_close(dockets):
     """Waiting time of each docket in hours: closed time minus logged time.
@@ -44,5 +46,34 @@ def open_backlog(dockets, as_of_date):
 
 
 def share_within_standard(dockets, targets):
-    """Share of dockets restored within the time allowed, urban and rural separately (R13, R18)."""
-    ...
+    """Share of dockets restored within the time allowed, urban and rural separately (R13, R18).
+
+    dockets needs: nature, area_type ("urban" or "rural"), logged_at, closed_at.
+    targets needs: NATURE, URBAN_HRS, RURAL_HRS, as in the client's targets file.
+    A docket is within the standard when its waiting time is less than or equal
+    to the hours allowed. Open dockets are left out because they have no waiting
+    time yet, and so are dockets whose nature has no target.
+    """
+    allowed = targets.select(
+        pl.col("NATURE").alias("nature"),
+        pl.col("URBAN_HRS").cast(pl.Float64),
+        pl.col("RURAL_HRS").cast(pl.Float64),
+    )
+    closed = dockets.filter(pl.col("closed_at").is_not_null()).join(
+        allowed, on="nature", how="inner"
+    )
+    closed = closed.with_columns(
+        _hours_to_close(closed).alias("hours"),
+        allowed_hours=pl.when(pl.col("area_type") == "urban")
+        .then(pl.col("URBAN_HRS"))
+        .otherwise(pl.col("RURAL_HRS")),
+    )
+    return (
+        closed.group_by("area_type")
+        .agg(
+            closed=pl.len(),
+            within=(pl.col("hours") <= pl.col("allowed_hours")).sum(),
+        )
+        .with_columns(share=pl.col("within") / pl.col("closed"))
+        .sort("area_type")
+    )
