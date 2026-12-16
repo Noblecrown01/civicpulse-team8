@@ -122,3 +122,24 @@ def share_within_standard(dockets, targets, exclude_batch_closed=False):
         .with_columns(share=pl.col("within") / pl.col("closed"))
         .sort("area_type")
     )
+
+RURAL_SUBDIVISIONS = ["HINGNA", "KAMPTEE", "BUTIBORI"]
+
+
+def add_area_type(dockets):
+    """Add an area_type column, "rural" or "urban", to each docket (R19).
+
+    A docket is rural if the consumer category (cons_cat) is AG, wherever the
+    consumer is, or if the subdivision is Hingna, Kamptee or Butibori. Every
+    other docket is urban (client rule, 14 Dec).
+    Expects subdivision names already cleaned to one official spelling in capitals.
+    """
+    is_rural = (pl.col("cons_cat") == "AG") | pl.col("subdivision").is_in(
+        RURAL_SUBDIVISIONS
+    )
+    return dockets.with_columns(
+        pl.when(is_rural)
+        .then(pl.lit("rural"))
+        .otherwise(pl.lit("urban"))
+        .alias("area_type")
+    )
