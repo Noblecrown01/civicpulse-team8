@@ -71,8 +71,23 @@ def open_backlog(dockets, as_of_date):
         .sort("docket_no")
     )
 
+def batch_closed():
+    """Flag for dockets closed exactly at 08:00, 16:00 or 00:00.
 
-def share_within_standard(dockets, targets):
+    Clerks close dockets in batches at those times, so the closed time is not a
+    reliable restoration time. Use it as an expression, for example
+    dockets.filter(~batch_closed()). A docket with no closed time is not flagged.
+    """
+    closed = pl.col("closed_at")
+    return (
+        closed.is_not_null()
+        & (closed.dt.minute() == 0)
+        & (closed.dt.second() == 0)
+        & closed.dt.hour().is_in([0, 8, 16])
+    )
+
+
+def share_within_standard(dockets, targets, exclude_batch_closed=False):
     """Share of dockets restored within the time allowed, urban and rural separately (R13, R18).
 
     dockets needs: nature, area_type ("urban" or "rural"), logged_at, closed_at.
@@ -80,15 +95,18 @@ def share_within_standard(dockets, targets):
     A docket is within the standard when its waiting time is less than or equal
     to the hours allowed. Open dockets are left out because they have no waiting
     time yet, and so are dockets whose nature has no target.
+    With exclude_batch_closed=True, dockets closed exactly at 08:00, 16:00 or
+    00:00 are also left out. Call the function both ways to report both shares.
     """
     allowed = targets.select(
         pl.col("NATURE").alias("nature"),
         pl.col("URBAN_HRS").cast(pl.Float64),
         pl.col("RURAL_HRS").cast(pl.Float64),
     )
-    closed = dockets.filter(pl.col("closed_at").is_not_null()).join(
-        allowed, on="nature", how="inner"
-    )
+    closed = dockets.filter(pl.col("closed_at").is_not_null())
+    if exclude_batch_closed:
+        closed = closed.filter(~batch_closed())
+    closed = closed.join(allowed, on="nature", how="inner")
     closed = closed.with_columns(
         _hours_to_close(closed).alias("hours"),
         allowed_hours=pl.when(pl.col("area_type") == "urban")
