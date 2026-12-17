@@ -103,7 +103,9 @@ def share_within_standard(dockets, targets, exclude_batch_closed=False):
         pl.col("URBAN_HRS").cast(pl.Float64),
         pl.col("RURAL_HRS").cast(pl.Float64),
     )
-    closed = dockets.filter(pl.col("closed_at").is_not_null())
+    closed = dockets.filter(
+        pl.col("closed_at").is_not_null() & pl.col("area_type").is_not_null()
+    )
     if exclude_batch_closed:
         closed = closed.filter(~batch_closed())
     closed = closed.join(allowed, on="nature", how="inner")
@@ -127,19 +129,31 @@ RURAL_SUBDIVISIONS = ["HINGNA", "KAMPTEE", "BUTIBORI"]
 
 
 def add_area_type(dockets):
-    """Add an area_type column, "rural" or "urban", to each docket (R19).
+    """Add area_type and area_reason columns to each docket (R19).
 
-    A docket is rural if the consumer category (cons_cat) is AG, wherever the
-    consumer is, or if the subdivision is Hingna, Kamptee or Butibori. Every
-    other docket is urban (client rule, 14 Dec).
+    Rural if the consumer category (cons_cat) is AG, or the subdivision is
+    Hingna, Kamptee or Butibori. A docket that is not rural by these rules and
+    has no subdivision or no consumer category is set aside: area_type is empty
+    and area_reason says why (client instruction, 17 Dec). All others are urban.
     Expects subdivision names already cleaned to one official spelling in capitals.
     """
     is_rural = (pl.col("cons_cat") == "AG") | pl.col("subdivision").is_in(
         RURAL_SUBDIVISIONS
     )
+    no_subdivision = pl.col("subdivision").is_null()
+    blank_category = pl.col("cons_cat").is_null()
     return dockets.with_columns(
         pl.when(is_rural)
         .then(pl.lit("rural"))
+        .when(no_subdivision | blank_category)
+        .then(pl.lit(None, dtype=pl.String))
         .otherwise(pl.lit("urban"))
-        .alias("area_type")
+        .alias("area_type"),
+        pl.when(is_rural)
+        .then(pl.lit(None, dtype=pl.String))
+        .when(no_subdivision)
+        .then(pl.lit("AREA_NO_SUBDIVISION"))
+        .when(blank_category)
+        .then(pl.lit("AREA_BLANK_CATEGORY"))
+        .alias("area_reason"),
     )
