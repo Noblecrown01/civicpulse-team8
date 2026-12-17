@@ -157,3 +157,16 @@ def add_area_type(dockets):
         .then(pl.lit("AREA_BLANK_CATEGORY"))
         .alias("area_reason"),
     )
+
+
+def count_set_aside(dockets):
+    """Number of set-aside dockets for each reason code.
+
+    dockets needs the area_reason column added by add_area_type.
+    """
+    return (
+        dockets.filter(pl.col("area_reason").is_not_null())
+        .group_by("area_reason")
+        .len(name="dockets")
+        .sort("area_reason")
+    )

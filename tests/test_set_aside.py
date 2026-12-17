@@ -20,3 +20,19 @@ def test_set_aside_dockets_are_left_out_of_the_share():
     result = share_within_standard(dockets, targets)
     assert result.height == 2
     assert set(result["area_type"].to_list()) == {"urban", "rural"}
+
+def test_set_aside_dockets_are_counted_by_reason():
+    from measures import count_set_aside
+
+    dockets = pl.DataFrame(
+        {
+            "area_reason": [
+                "AREA_NO_SUBDIVISION",
+                "AREA_BLANK_CATEGORY",
+                "AREA_NO_SUBDIVISION",
+                None,
+            ]
+        }
+    )
+    result = count_set_aside(dockets)
+    assert result.rows() == [("AREA_BLANK_CATEGORY", 1), ("AREA_NO_SUBDIVISION", 2)]
