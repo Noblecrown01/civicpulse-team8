@@ -170,3 +170,25 @@ def count_set_aside(dockets):
         .len(name="dockets")
         .sort("area_reason")
     )
+
+def add_storm_flag(dockets, storm_days):
+    """Add a storm_day column: True when a docket was logged on a storm date
+    in a storm subdivision, for the whole calendar day (client rule, 17 Dec).
+
+    storm_days needs: STORM_DATE (a date) and SUBDIVISION, one row per storm
+    day and subdivision.
+    """
+    storms = (
+        storm_days.select(
+            pl.col("STORM_DATE").alias("_log_date"),
+            pl.col("SUBDIVISION").alias("subdivision"),
+        )
+        .unique()
+        .with_columns(pl.lit(True).alias("storm_day"))
+    )
+    return (
+        dockets.with_columns(pl.col("logged_at").dt.date().alias("_log_date"))
+        .join(storms, on=["_log_date", "subdivision"], how="left")
+        .with_columns(pl.col("storm_day").fill_null(False))
+        .drop("_log_date")
+    )
